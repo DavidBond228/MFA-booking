@@ -1,0 +1,16 @@
+services:
+  db:
+    image: postgres:16
+    container_name: mfa_db
+    environment:
+      POSTGRES_DB: mfa_booking
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./sql/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./sql/03_rules.sql:/docker-entrypoint-initdb.d/02_rules.sql:ro
+      - ./sql/02_seed.sql:/docker-entrypoint-initdb.d/03_seed.sql:ro
+      - ./sql/08_reschedule.sql:/docker-entrypoint-initdb.d/04_reschedule.sql:ro
+      - ./sql:/sql:ro
