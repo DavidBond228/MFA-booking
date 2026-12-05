@@ -1,0 +1,103 @@
+Project mvs_driving_test_appointment {
+  database_type: 'PostgreSQL'
+  Note: 'Кейс 05. Практичний іспит категорії B у кількох сервісних центрах МВС.'
+}
+
+Table service_center {
+  center_id integer [pk, increment]
+  name text [not null]
+  city text [not null]
+}
+
+Table candidate {
+  candidate_id integer [pk, increment]
+  full_name text [not null]
+  theory_passed boolean [not null, default: false]
+  practical_training_completed boolean [not null, default: false]
+}
+
+Table examiner {
+  examiner_id integer [pk, increment]
+  full_name text [not null]
+}
+
+Table test_session {
+  session_id integer [pk, increment]
+  center_id integer [not null, ref: > service_center.center_id]
+  examiner_id integer [not null, ref: > examiner.examiner_id]
+  starts_at timestamptz [not null]
+  ends_at timestamptz [not null]
+  capacity integer [not null]
+  cancelled_at timestamptz [note: 'Час скасування всієї сесії працівником центру.']
+
+  checks {
+    `ends_at > starts_at`
+    `capacity > 0`
+  }
+}
+
+Table booking {
+  booking_id integer [pk, increment]
+  candidate_id integer [not null, ref: > candidate.candidate_id]
+  session_id integer [not null, ref: > test_session.session_id]
+  status_code text [not null, ref: > booking_status.code]
+  channel_code text [not null, ref: > booking_channel.code]
+  booked_at timestamptz [not null, default: `now()`]
+  checked_in_at timestamptz
+  closed_at timestamptz
+  cancelled_by text [note: 'Роль того, хто скасував запис.']
+
+  checks {
+    `(status_code IN ('checked_in', 'completed')) = (checked_in_at IS NOT NULL)`
+    `(status_code IN ('booked', 'checked_in')) = (closed_at IS NULL)`
+    `(status_code = 'cancelled') = (cancelled_by IS NOT NULL)`
+    `cancelled_by IN ('candidate', 'scheduler')`
+    `checked_in_at >= booked_at`
+    `closed_at >= COALESCE(checked_in_at, booked_at)`
+  }
+}
+
+
+Table test_outcome {
+  booking_id integer [pk, not null]
+  outcome_code text [not null, ref: > outcome_type.code]
+  recorded_at timestamptz [not null, default: `now()`]
+}
+
+
+Table reschedule {
+  old_booking_id integer [pk, not null]
+  new_booking_id integer [not null, unique]
+  rescheduled_at timestamptz [not null, default: `now()`]
+
+  checks {
+    `old_booking_id <> new_booking_id`
+  }
+}
+
+
+Table booking_status {
+  code text [pk]
+  label text [not null]
+}
+
+
+Table booking_channel {
+  code text [pk]
+  label text [not null]
+}
+
+
+Table outcome_type {
+  code text [pk]
+  label text [not null]
+}
+
+Ref: booking.booking_id - test_outcome.booking_id
+Ref: booking.booking_id - reschedule.old_booking_id
+Ref: booking.booking_id - reschedule.new_booking_id
+
+// Джерела МВС
+// https://hsc.gov.ua/2026/06/23/zapis-na-ispiti-v-servisnih-tsentrah-mvs-shho-varto-znati-pro-obmezhennya-v-sistemi-e-zapisu/
+// https://hsc.gov.ua/index/poslugi/faq/shho-varto-znati-pro-praktichnij-ispit-v-servisnomu-tsentri-mvs/
+// https://hsc.gov.ua/2024/09/04/poradi-yak-pidgotuvatisya-do-praktichnogo-ispitu-u-servisnomu-tsentri-mvs/
