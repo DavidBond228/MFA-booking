@@ -1,0 +1,548 @@
+﻿DROP INDEX IF EXISTS idx_booking_candidate;
+DROP INDEX
+DROP INDEX IF EXISTS idx_booking_candidate_booked;
+DROP INDEX
+DROP INDEX IF EXISTS idx_booking_booked_candidate;
+DROP INDEX
+DROP INDEX IF EXISTS idx_booking_session;
+DROP INDEX
+DROP INDEX IF EXISTS idx_session_starts;
+DROP INDEX
+VACUUM ANALYZE;
+VACUUM
+SELECT 'booking' AS table_name, COUNT(*) AS row_count FROM booking
+UNION ALL SELECT 'test_session', COUNT(*) FROM test_session
+UNION ALL SELECT 'test_outcome', COUNT(*) FROM test_outcome
+UNION ALL SELECT 'candidate', COUNT(*) FROM candidate;
+  table_name  | row_count 
+--------------+-----------
+ candidate    |     50000
+ test_session |    100000
+ test_outcome |    118175
+ booking      |    150000
+(4 rows)
+
+SELECT b.booking_id, s.starts_at, c.name AS center, b.channel_code, b.status_code,
+       b.cancelled_by, o.outcome_code, r.new_booking_id AS rescheduled_to
+FROM booking b
+JOIN test_session s ON s.session_id = b.session_id
+JOIN service_center c ON c.center_id = s.center_id
+LEFT JOIN test_outcome o ON o.booking_id = b.booking_id
+LEFT JOIN reschedule r ON r.old_booking_id = b.booking_id
+WHERE b.candidate_id = 12345
+ORDER BY b.booked_at;
+ booking_id |       starts_at        |  center  | channel_code | status_code | cancelled_by | outcome_code | rescheduled_to 
+------------+------------------------+----------+--------------+-------------+--------------+--------------+----------------
+      12345 | 2025-03-07 07:04:30+00 | TSC 8011 | terminal     | completed   |              | failed       |               
+      62345 | 2025-11-05 08:21:00+00 | TSC 8004 | online       | completed   |              | passed       |               
+     112345 | 2026-07-06 09:48:00+00 | TSC 8018 | online       | completed   |              | passed       |               
+(3 rows)
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT b.booking_id, s.starts_at, c.name AS center, b.channel_code, b.status_code,
+       b.cancelled_by, o.outcome_code, r.new_booking_id AS rescheduled_to
+FROM booking b
+JOIN test_session s ON s.session_id = b.session_id
+JOIN service_center c ON c.center_id = s.center_id
+LEFT JOIN test_outcome o ON o.booking_id = b.booking_id
+LEFT JOIN reschedule r ON r.old_booking_id = b.booking_id
+WHERE b.candidate_id = 12345
+ORDER BY b.booked_at;
+                                                                                QUERY PLAN                                                                                
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=3645.89..3645.90 rows=3 width=66) (actual time=7.967..7.970 rows=3.00 loops=1)
+   Sort Key: b.booked_at
+   Sort Method: quicksort  Memory: 25kB
+   Buffers: shared hit=1719
+   ->  Nested Loop Left Join  (cost=0.86..3645.86 rows=3 width=66) (actual time=7.934..7.960 rows=3.00 loops=1)
+         Buffers: shared hit=1719
+         ->  Nested Loop Left Join  (cost=0.58..3620.97 rows=3 width=62) (actual time=7.929..7.950 rows=3.00 loops=1)
+               Buffers: shared hit=1713
+               ->  Nested Loop  (cost=0.29..3596.04 rows=3 width=55) (actual time=7.916..7.929 rows=3.00 loops=1)
+                     Join Filter: (c.center_id = s.center_id)
+                     Rows Removed by Join Filter: 57
+                     Buffers: shared hit=1704
+                     ->  Seq Scan on service_center c  (cost=0.00..1.20 rows=20 width=13) (actual time=0.006..0.009 rows=20.00 loops=1)
+                           Buffers: shared hit=1
+                     ->  Materialize  (cost=0.29..3593.95 rows=3 width=50) (actual time=0.036..0.395 rows=3.00 loops=20)
+                           Storage: Memory  Maximum Storage: 17kB
+                           Buffers: shared hit=1703
+                           ->  Nested Loop  (cost=0.29..3593.93 rows=3 width=50) (actual time=0.710..7.888 rows=3.00 loops=1)
+                                 Buffers: shared hit=1703
+                                 ->  Seq Scan on booking b  (cost=0.00..3569.00 rows=3 width=42) (actual time=0.695..7.844 rows=3.00 loops=1)
+                                       Filter: (candidate_id = 12345)
+                                       Rows Removed by Filter: 149997
+                                       Buffers: shared hit=1694
+                                 ->  Index Scan using test_session_pkey on test_session s  (cost=0.29..8.31 rows=1 width=16) (actual time=0.008..0.008 rows=1.00 loops=3)
+                                       Index Cond: (session_id = b.session_id)
+                                       Index Searches: 3
+                                       Buffers: shared hit=9
+               ->  Index Scan using test_outcome_pkey on test_outcome o  (cost=0.29..8.31 rows=1 width=11) (actual time=0.005..0.005 rows=1.00 loops=3)
+                     Index Cond: (booking_id = b.booking_id)
+                     Index Searches: 3
+                     Buffers: shared hit=9
+         ->  Index Scan using reschedule_pkey on reschedule r  (cost=0.28..8.30 rows=1 width=8) (actual time=0.002..0.002 rows=0.00 loops=3)
+               Index Cond: (old_booking_id = b.booking_id)
+               Index Searches: 3
+               Buffers: shared hit=6
+ Planning:
+   Buffers: shared hit=30
+ Planning Time: 0.694 ms
+ Execution Time: 8.011 ms
+(39 rows)
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT b.booking_id, b.session_id, b.status_code
+FROM booking b
+WHERE b.candidate_id = 12345
+  AND b.status_code IN ('booked', 'checked_in');
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using booking_one_active on booking b  (cost=0.28..8.30 rows=1 width=17) (actual time=0.006..0.006 rows=0.00 loops=1)
+   Index Cond: (candidate_id = 12345)
+   Index Searches: 1
+   Buffers: shared hit=2
+ Planning:
+   Buffers: shared hit=10
+ Planning Time: 0.117 ms
+ Execution Time: 0.015 ms
+(8 rows)
+
+CREATE INDEX idx_booking_candidate ON booking (candidate_id);
+CREATE INDEX
+ANALYZE booking;
+ANALYZE
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT b.booking_id, s.starts_at, c.name AS center, b.channel_code, b.status_code,
+       b.cancelled_by, o.outcome_code, r.new_booking_id AS rescheduled_to
+FROM booking b
+JOIN test_session s ON s.session_id = b.session_id
+JOIN service_center c ON c.center_id = s.center_id
+LEFT JOIN test_outcome o ON o.booking_id = b.booking_id
+LEFT JOIN reschedule r ON r.old_booking_id = b.booking_id
+WHERE b.candidate_id = 12345
+ORDER BY b.booked_at;
+                                                                             QUERY PLAN                                                                             
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=90.84..90.85 rows=3 width=66) (actual time=0.072..0.073 rows=3.00 loops=1)
+   Sort Key: b.booked_at
+   Sort Method: quicksort  Memory: 25kB
+   Buffers: shared hit=33 read=3
+   ->  Nested Loop Left Join  (cost=1.42..90.82 rows=3 width=66) (actual time=0.044..0.066 rows=3.00 loops=1)
+         Buffers: shared hit=33 read=3
+         ->  Nested Loop Left Join  (cost=1.14..65.92 rows=3 width=62) (actual time=0.042..0.060 rows=3.00 loops=1)
+               Buffers: shared hit=27 read=3
+               ->  Nested Loop  (cost=0.85..40.99 rows=3 width=55) (actual time=0.038..0.050 rows=3.00 loops=1)
+                     Buffers: shared hit=18 read=3
+                     ->  Nested Loop  (cost=0.71..40.52 rows=3 width=50) (actual time=0.035..0.045 rows=3.00 loops=1)
+                           Buffers: shared hit=12 read=3
+                           ->  Index Scan using idx_booking_candidate on booking b  (cost=0.42..15.59 rows=3 width=42) (actual time=0.028..0.030 rows=3.00 loops=1)
+                                 Index Cond: (candidate_id = 12345)
+                                 Index Searches: 1
+                                 Buffers: shared hit=3 read=3
+                           ->  Index Scan using test_session_pkey on test_session s  (cost=0.29..8.31 rows=1 width=16) (actual time=0.003..0.003 rows=1.00 loops=3)
+                                 Index Cond: (session_id = b.session_id)
+                                 Index Searches: 3
+                                 Buffers: shared hit=9
+                     ->  Index Scan using service_center_pkey on service_center c  (cost=0.14..0.16 rows=1 width=13) (actual time=0.001..0.001 rows=1.00 loops=3)
+                           Index Cond: (center_id = s.center_id)
+                           Index Searches: 3
+                           Buffers: shared hit=6
+               ->  Index Scan using test_outcome_pkey on test_outcome o  (cost=0.29..8.31 rows=1 width=11) (actual time=0.003..0.003 rows=1.00 loops=3)
+                     Index Cond: (booking_id = b.booking_id)
+                     Index Searches: 3
+                     Buffers: shared hit=9
+         ->  Index Scan using reschedule_pkey on reschedule r  (cost=0.28..8.30 rows=1 width=8) (actual time=0.002..0.002 rows=0.00 loops=3)
+               Index Cond: (old_booking_id = b.booking_id)
+               Index Searches: 3
+               Buffers: shared hit=6
+ Planning:
+   Buffers: shared hit=71 read=1
+ Planning Time: 0.671 ms
+ Execution Time: 0.100 ms
+(36 rows)
+
+DROP INDEX idx_booking_candidate;
+DROP INDEX
+CREATE INDEX idx_booking_booked_candidate ON booking (booked_at, candidate_id);
+CREATE INDEX
+ANALYZE booking;
+ANALYZE
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT b.booking_id, s.starts_at, c.name AS center, b.channel_code, b.status_code,
+       b.cancelled_by, o.outcome_code, r.new_booking_id AS rescheduled_to
+FROM booking b
+JOIN test_session s ON s.session_id = b.session_id
+JOIN service_center c ON c.center_id = s.center_id
+LEFT JOIN test_outcome o ON o.booking_id = b.booking_id
+LEFT JOIN reschedule r ON r.old_booking_id = b.booking_id
+WHERE b.candidate_id = 12345
+ORDER BY b.booked_at;
+                                                                               QUERY PLAN                                                                               
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop Left Join  (cost=1.28..3529.86 rows=3 width=66) (actual time=2.009..11.844 rows=3.00 loops=1)
+   Buffers: shared hit=31 read=577
+   ->  Nested Loop Left Join  (cost=1.00..3504.96 rows=3 width=62) (actual time=1.998..11.812 rows=3.00 loops=1)
+         Buffers: shared hit=25 read=577
+         ->  Nested Loop  (cost=0.71..3480.03 rows=3 width=55) (actual time=1.986..11.776 rows=3.00 loops=1)
+               Join Filter: (c.center_id = s.center_id)
+               Rows Removed by Join Filter: 30
+               Buffers: shared hit=16 read=577
+               ->  Nested Loop  (cost=0.71..3477.88 rows=3 width=50) (actual time=1.946..11.711 rows=3.00 loops=1)
+                     Buffers: shared hit=15 read=577
+                     ->  Index Scan using idx_booking_booked_candidate on booking b  (cost=0.42..3452.95 rows=3 width=42) (actual time=1.910..11.618 rows=3.00 loops=1)
+                           Index Cond: (candidate_id = 12345)
+                           Index Searches: 1
+                           Buffers: shared hit=6 read=577
+                     ->  Index Scan using test_session_pkey on test_session s  (cost=0.29..8.31 rows=1 width=16) (actual time=0.017..0.017 rows=1.00 loops=3)
+                           Index Cond: (session_id = b.session_id)
+                           Index Searches: 3
+                           Buffers: shared hit=9
+               ->  Materialize  (cost=0.00..1.30 rows=20 width=13) (actual time=0.008..0.015 rows=11.00 loops=3)
+                     Storage: Memory  Maximum Storage: 17kB
+                     Buffers: shared hit=1
+                     ->  Seq Scan on service_center c  (cost=0.00..1.20 rows=20 width=13) (actual time=0.017..0.022 rows=18.00 loops=1)
+                           Buffers: shared hit=1
+         ->  Index Scan using test_outcome_pkey on test_outcome o  (cost=0.29..8.31 rows=1 width=11) (actual time=0.008..0.008 rows=1.00 loops=3)
+               Index Cond: (booking_id = b.booking_id)
+               Index Searches: 3
+               Buffers: shared hit=9
+   ->  Index Scan using reschedule_pkey on reschedule r  (cost=0.28..8.30 rows=1 width=8) (actual time=0.006..0.006 rows=0.00 loops=3)
+         Index Cond: (old_booking_id = b.booking_id)
+         Index Searches: 3
+         Buffers: shared hit=6
+ Planning:
+   Buffers: shared hit=73 read=1
+ Planning Time: 2.815 ms
+ Execution Time: 11.928 ms
+(35 rows)
+
+DROP INDEX idx_booking_booked_candidate;
+DROP INDEX
+CREATE INDEX idx_booking_candidate_booked ON booking (candidate_id, booked_at);
+CREATE INDEX
+ANALYZE booking;
+ANALYZE
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT b.booking_id, s.starts_at, c.name AS center, b.channel_code, b.status_code,
+       b.cancelled_by, o.outcome_code, r.new_booking_id AS rescheduled_to
+FROM booking b
+JOIN test_session s ON s.session_id = b.session_id
+JOIN service_center c ON c.center_id = s.center_id
+LEFT JOIN test_outcome o ON o.booking_id = b.booking_id
+LEFT JOIN reschedule r ON r.old_booking_id = b.booking_id
+WHERE b.candidate_id = 12345
+ORDER BY b.booked_at;
+                                                                             QUERY PLAN                                                                              
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop Left Join  (cost=1.42..91.20 rows=3 width=66) (actual time=0.043..0.069 rows=3.00 loops=1)
+   Buffers: shared hit=33 read=3
+   ->  Nested Loop Left Join  (cost=1.14..66.30 rows=3 width=62) (actual time=0.039..0.061 rows=3.00 loops=1)
+         Buffers: shared hit=27 read=3
+         ->  Nested Loop  (cost=0.85..41.37 rows=3 width=55) (actual time=0.035..0.050 rows=3.00 loops=1)
+               Buffers: shared hit=18 read=3
+               ->  Nested Loop  (cost=0.71..40.90 rows=3 width=50) (actual time=0.032..0.044 rows=3.00 loops=1)
+                     Buffers: shared hit=12 read=3
+                     ->  Index Scan using idx_booking_candidate_booked on booking b  (cost=0.42..15.97 rows=3 width=42) (actual time=0.024..0.027 rows=3.00 loops=1)
+                           Index Cond: (candidate_id = 12345)
+                           Index Searches: 1
+                           Buffers: shared hit=3 read=3
+                     ->  Index Scan using test_session_pkey on test_session s  (cost=0.29..8.31 rows=1 width=16) (actual time=0.004..0.004 rows=1.00 loops=3)
+                           Index Cond: (session_id = b.session_id)
+                           Index Searches: 3
+                           Buffers: shared hit=9
+               ->  Index Scan using service_center_pkey on service_center c  (cost=0.14..0.16 rows=1 width=13) (actual time=0.001..0.001 rows=1.00 loops=3)
+                     Index Cond: (center_id = s.center_id)
+                     Index Searches: 3
+                     Buffers: shared hit=6
+         ->  Index Scan using test_outcome_pkey on test_outcome o  (cost=0.29..8.31 rows=1 width=11) (actual time=0.003..0.003 rows=1.00 loops=3)
+               Index Cond: (booking_id = b.booking_id)
+               Index Searches: 3
+               Buffers: shared hit=9
+   ->  Index Scan using reschedule_pkey on reschedule r  (cost=0.28..8.30 rows=1 width=8) (actual time=0.002..0.002 rows=0.00 loops=3)
+         Index Cond: (old_booking_id = b.booking_id)
+         Index Searches: 3
+         Buffers: shared hit=6
+ Planning:
+   Buffers: shared hit=71 read=1
+ Planning Time: 0.599 ms
+ Execution Time: 0.097 ms
+(32 rows)
+
+SELECT b.booking_id, s.starts_at, c.name AS center, b.channel_code, b.status_code,
+       b.cancelled_by, o.outcome_code, r.new_booking_id AS rescheduled_to
+FROM booking b
+JOIN test_session s ON s.session_id = b.session_id
+JOIN service_center c ON c.center_id = s.center_id
+LEFT JOIN test_outcome o ON o.booking_id = b.booking_id
+LEFT JOIN reschedule r ON r.old_booking_id = b.booking_id
+WHERE b.candidate_id = 12345
+ORDER BY b.booked_at;
+ booking_id |       starts_at        |  center  | channel_code | status_code | cancelled_by | outcome_code | rescheduled_to 
+------------+------------------------+----------+--------------+-------------+--------------+--------------+----------------
+      12345 | 2025-03-07 07:04:30+00 | TSC 8011 | terminal     | completed   |              | failed       |               
+      62345 | 2025-11-05 08:21:00+00 | TSC 8004 | online       | completed   |              | passed       |               
+     112345 | 2026-07-06 09:48:00+00 | TSC 8018 | online       | completed   |              | passed       |               
+(3 rows)
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT s.session_id, c.name AS center, c.city, s.starts_at, s.capacity,
+       COUNT(b.booking_id) AS taken_seats,
+       s.capacity - COUNT(b.booking_id) AS free_seats
+FROM test_session s
+JOIN service_center c ON c.center_id = s.center_id
+LEFT JOIN booking b ON b.session_id = s.session_id AND b.status_code NOT IN ('cancelled', 'rescheduled')
+WHERE s.cancelled_at IS NULL
+  AND s.starts_at >= '2026-11-01'
+  AND s.starts_at < '2026-11-02'
+GROUP BY s.session_id, c.center_id
+ORDER BY s.starts_at;
+                                                                                                    QUERY PLAN                                                                                                     
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=6268.07..6268.53 rows=181 width=52) (actual time=28.170..28.179 rows=137.00 loops=1)
+   Sort Key: s.starts_at
+   Sort Method: quicksort  Memory: 35kB
+   Buffers: shared hit=2529
+   ->  GroupAggregate  (cost=6257.21..6261.29 rows=181 width=52) (actual time=28.082..28.143 rows=137.00 loops=1)
+         Group Key: s.session_id, c.center_id
+         Buffers: shared hit=2529
+         ->  Sort  (cost=6257.21..6257.67 rows=181 width=40) (actual time=28.070..28.081 rows=191.00 loops=1)
+               Sort Key: s.session_id, c.center_id
+               Sort Method: quicksort  Memory: 36kB
+               Buffers: shared hit=2529
+               ->  Hash Join  (cost=2337.17..6250.43 rows=181 width=40) (actual time=25.733..28.005 rows=191.00 loops=1)
+                     Hash Cond: (s.center_id = c.center_id)
+                     Buffers: shared hit=2529
+                     ->  Hash Right Join  (cost=2335.72..6248.40 rows=181 width=24) (actual time=25.717..27.961 rows=191.00 loops=1)
+                           Hash Cond: (b.session_id = s.session_id)
+                           Buffers: shared hit=2528
+                           ->  Seq Scan on booking b  (cost=0.00..3569.00 rows=130920 width=8) (actual time=0.021..15.967 rows=131000.00 loops=1)
+                                 Filter: (status_code <> ALL ('{cancelled,rescheduled}'::text[]))
+                                 Rows Removed by Filter: 19000
+                                 Buffers: shared hit=1694
+                           ->  Hash  (cost=2334.00..2334.00 rows=138 width=20) (actual time=4.615..4.616 rows=137.00 loops=1)
+                                 Buckets: 1024  Batches: 1  Memory Usage: 16kB
+                                 Buffers: shared hit=834
+                                 ->  Seq Scan on test_session s  (cost=0.00..2334.00 rows=138 width=20) (actual time=4.148..4.590 rows=137.00 loops=1)
+                                       Filter: ((cancelled_at IS NULL) AND (starts_at >= '2026-11-01 00:00:00+00'::timestamp with time zone) AND (starts_at < '2026-11-02 00:00:00+00'::timestamp with time zone))
+                                       Rows Removed by Filter: 99863
+                                       Buffers: shared hit=834
+                     ->  Hash  (cost=1.20..1.20 rows=20 width=20) (actual time=0.010..0.011 rows=20.00 loops=1)
+                           Buckets: 1024  Batches: 1  Memory Usage: 10kB
+                           Buffers: shared hit=1
+                           ->  Seq Scan on service_center c  (cost=0.00..1.20 rows=20 width=20) (actual time=0.003..0.005 rows=20.00 loops=1)
+                                 Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=30
+ Planning Time: 0.244 ms
+ Execution Time: 28.221 ms
+(37 rows)
+
+CREATE INDEX idx_booking_session ON booking (session_id);
+CREATE INDEX
+ANALYZE booking;
+ANALYZE
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT s.session_id, c.name AS center, c.city, s.starts_at, s.capacity,
+       COUNT(b.booking_id) AS taken_seats,
+       s.capacity - COUNT(b.booking_id) AS free_seats
+FROM test_session s
+JOIN service_center c ON c.center_id = s.center_id
+LEFT JOIN booking b ON b.session_id = s.session_id AND b.status_code NOT IN ('cancelled', 'rescheduled')
+WHERE s.cancelled_at IS NULL
+  AND s.starts_at >= '2026-11-01'
+  AND s.starts_at < '2026-11-02'
+GROUP BY s.session_id, c.center_id
+ORDER BY s.starts_at;
+                                                                                                    QUERY PLAN                                                                                                     
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=3427.41..3427.86 rows=180 width=52) (actual time=5.144..5.150 rows=137.00 loops=1)
+   Sort Key: s.starts_at
+   Sort Method: quicksort  Memory: 35kB
+   Buffers: shared hit=1383 read=1
+   ->  GroupAggregate  (cost=2394.63..3420.67 rows=180 width=52) (actual time=4.808..5.108 rows=137.00 loops=1)
+         Group Key: c.center_id, s.session_id
+         Buffers: shared hit=1383 read=1
+         ->  Incremental Sort  (cost=2394.63..3417.07 rows=180 width=40) (actual time=4.801..5.051 rows=191.00 loops=1)
+               Sort Key: c.center_id, s.session_id
+               Presorted Key: c.center_id
+               Full-sort Groups: 5  Sort Method: quicksort  Average Memory: 27kB  Peak Memory: 27kB
+               Buffers: shared hit=1383 read=1
+               ->  Nested Loop Left Join  (cost=2340.96..3411.57 rows=180 width=40) (actual time=4.724..4.970 rows=191.00 loops=1)
+                     Buffers: shared hit=1383 read=1
+                     ->  Merge Join  (cost=2340.54..2342.71 rows=138 width=36) (actual time=4.690..4.722 rows=137.00 loops=1)
+                           Merge Cond: (s.center_id = c.center_id)
+                           Buffers: shared hit=835
+                           ->  Sort  (cost=2338.90..2339.25 rows=138 width=20) (actual time=4.663..4.671 rows=137.00 loops=1)
+                                 Sort Key: s.center_id
+                                 Sort Method: quicksort  Memory: 30kB
+                                 Buffers: shared hit=834
+                                 ->  Seq Scan on test_session s  (cost=0.00..2334.00 rows=138 width=20) (actual time=4.224..4.639 rows=137.00 loops=1)
+                                       Filter: ((cancelled_at IS NULL) AND (starts_at >= '2026-11-01 00:00:00+00'::timestamp with time zone) AND (starts_at < '2026-11-02 00:00:00+00'::timestamp with time zone))
+                                       Rows Removed by Filter: 99863
+                                       Buffers: shared hit=834
+                           ->  Sort  (cost=1.63..1.68 rows=20 width=20) (actual time=0.023..0.024 rows=20.00 loops=1)
+                                 Sort Key: c.center_id
+                                 Sort Method: quicksort  Memory: 25kB
+                                 Buffers: shared hit=1
+                                 ->  Seq Scan on service_center c  (cost=0.00..1.20 rows=20 width=20) (actual time=0.010..0.012 rows=20.00 loops=1)
+                                       Buffers: shared hit=1
+                     ->  Index Scan using idx_booking_session on booking b  (cost=0.42..7.74 rows=1 width=8) (actual time=0.001..0.002 rows=1.34 loops=137)
+                           Index Cond: (session_id = s.session_id)
+                           Filter: (status_code <> ALL ('{cancelled,rescheduled}'::text[]))
+                           Rows Removed by Filter: 0
+                           Index Searches: 137
+                           Buffers: shared hit=548 read=1
+ Planning:
+   Buffers: shared hit=42 read=6
+ Planning Time: 0.383 ms
+ Execution Time: 5.190 ms
+(41 rows)
+
+CREATE INDEX idx_session_starts ON test_session (starts_at);
+CREATE INDEX
+ANALYZE test_session;
+ANALYZE
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT s.session_id, c.name AS center, c.city, s.starts_at, s.capacity,
+       COUNT(b.booking_id) AS taken_seats,
+       s.capacity - COUNT(b.booking_id) AS free_seats
+FROM test_session s
+JOIN service_center c ON c.center_id = s.center_id
+LEFT JOIN booking b ON b.session_id = s.session_id AND b.status_code NOT IN ('cancelled', 'rescheduled')
+WHERE s.cancelled_at IS NULL
+  AND s.starts_at >= '2026-11-01'
+  AND s.starts_at < '2026-11-02'
+GROUP BY s.session_id, c.center_id
+ORDER BY s.starts_at;
+                                                                                         QUERY PLAN                                                                                         
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=1039.44..1039.86 rows=169 width=52) (actual time=0.493..0.499 rows=137.00 loops=1)
+   Sort Key: s.starts_at
+   Sort Method: quicksort  Memory: 35kB
+   Buffers: shared hit=552 read=3
+   ->  GroupAggregate  (cost=68.89..1033.19 rows=169 width=52) (actual time=0.152..0.459 rows=137.00 loops=1)
+         Group Key: c.center_id, s.session_id
+         Buffers: shared hit=552 read=3
+         ->  Incremental Sort  (cost=68.89..1029.81 rows=169 width=40) (actual time=0.148..0.405 rows=191.00 loops=1)
+               Sort Key: c.center_id, s.session_id
+               Presorted Key: c.center_id
+               Full-sort Groups: 5  Sort Method: quicksort  Average Memory: 27kB  Peak Memory: 27kB
+               Buffers: shared hit=552 read=3
+               ->  Nested Loop Left Join  (cost=18.45..1024.69 rows=169 width=40) (actual time=0.082..0.343 rows=191.00 loops=1)
+                     Buffers: shared hit=552 read=3
+                     ->  Merge Join  (cost=18.03..20.06 rows=129 width=36) (actual time=0.075..0.106 rows=137.00 loops=1)
+                           Merge Cond: (s.center_id = c.center_id)
+                           Buffers: shared hit=3 read=3
+                           ->  Sort  (cost=16.39..16.72 rows=129 width=20) (actual time=0.061..0.068 rows=137.00 loops=1)
+                                 Sort Key: s.center_id
+                                 Sort Method: quicksort  Memory: 30kB
+                                 Buffers: shared hit=2 read=3
+                                 ->  Index Scan using idx_session_starts on test_session s  (cost=0.29..11.87 rows=129 width=20) (actual time=0.017..0.040 rows=137.00 loops=1)
+                                       Index Cond: ((starts_at >= '2026-11-01 00:00:00+00'::timestamp with time zone) AND (starts_at < '2026-11-02 00:00:00+00'::timestamp with time zone))
+                                       Filter: (cancelled_at IS NULL)
+                                       Index Searches: 1
+                                       Buffers: shared hit=2 read=3
+                           ->  Sort  (cost=1.63..1.68 rows=20 width=20) (actual time=0.011..0.013 rows=20.00 loops=1)
+                                 Sort Key: c.center_id
+                                 Sort Method: quicksort  Memory: 25kB
+                                 Buffers: shared hit=1
+                                 ->  Seq Scan on service_center c  (cost=0.00..1.20 rows=20 width=20) (actual time=0.005..0.006 rows=20.00 loops=1)
+                                       Buffers: shared hit=1
+                     ->  Index Scan using idx_booking_session on booking b  (cost=0.42..7.78 rows=1 width=8) (actual time=0.001..0.001 rows=1.34 loops=137)
+                           Index Cond: (session_id = s.session_id)
+                           Filter: (status_code <> ALL ('{cancelled,rescheduled}'::text[]))
+                           Rows Removed by Filter: 0
+                           Index Searches: 137
+                           Buffers: shared hit=549
+ Planning:
+   Buffers: shared hit=46 read=1
+ Planning Time: 0.322 ms
+ Execution Time: 0.539 ms
+(42 rows)
+
+SELECT pg_size_pretty(pg_relation_size('booking')) AS booking_table_size;
+ booking_table_size 
+--------------------
+ 13 MB
+(1 row)
+
+SELECT indexrelname AS index_name,
+       relname AS table_name,
+       pg_size_pretty(pg_relation_size(indexrelid)) AS index_size
+FROM pg_stat_user_indexes
+WHERE relname IN ('booking', 'test_session')
+ORDER BY relname, indexrelname;
+          index_name          |  table_name  | index_size 
+------------------------------+--------------+------------
+ booking_one_active           | booking      | 144 kB
+ booking_pkey                 | booking      | 4192 kB
+ idx_booking_candidate_booked | booking      | 4640 kB
+ idx_booking_session          | booking      | 3088 kB
+ idx_session_starts           | test_session | 2208 kB
+ test_session_pkey            | test_session | 2208 kB
+(6 rows)
+
+BEGIN;
+BEGIN
+EXPLAIN (ANALYZE, BUFFERS)
+INSERT INTO booking (candidate_id, session_id, status_code, channel_code, booked_at, closed_at)
+SELECT (i % 50000) + 1, (i % 100000) + 1, 'no_show', 'online', now(), now()
+FROM generate_series(1, 20000) AS i;
+                                                             QUERY PLAN                                                              
+-------------------------------------------------------------------------------------------------------------------------------------
+ Insert on booking  (cost=0.00..550.00 rows=0 width=0) (actual time=113.170..113.171 rows=0.00 loops=1)
+   Buffers: shared hit=181341 read=308 dirtied=828 written=514
+   ->  Function Scan on generate_series i  (cost=0.00..550.00 rows=20000 width=132) (actual time=0.778..9.607 rows=20000.00 loops=1)
+         Buffers: shared hit=20011 dirtied=1
+ Planning Time: 0.032 ms
+ Trigger for constraint booking_candidate_id_fkey: time=118.775 calls=20000
+ Trigger for constraint booking_session_id_fkey: time=123.492 calls=20000
+ Trigger for constraint booking_status_code_fkey: time=96.058 calls=20000
+ Trigger for constraint booking_channel_code_fkey: time=89.506 calls=20000
+ Execution Time: 547.182 ms
+(10 rows)
+
+ROLLBACK;
+ROLLBACK
+BEGIN;
+BEGIN
+DROP INDEX idx_booking_candidate_booked;
+DROP INDEX
+DROP INDEX idx_booking_session;
+DROP INDEX
+EXPLAIN (ANALYZE, BUFFERS)
+INSERT INTO booking (candidate_id, session_id, status_code, channel_code, booked_at, closed_at)
+SELECT (i % 50000) + 1, (i % 100000) + 1, 'no_show', 'online', now(), now()
+FROM generate_series(1, 20000) AS i;
+                                                             QUERY PLAN                                                              
+-------------------------------------------------------------------------------------------------------------------------------------
+ Insert on booking  (cost=0.00..550.00 rows=0 width=0) (actual time=49.879..49.880 rows=0.00 loops=1)
+   Buffers: shared hit=61021 dirtied=206 written=206
+   ->  Function Scan on generate_series i  (cost=0.00..550.00 rows=20000 width=132) (actual time=1.395..9.533 rows=20000.00 loops=1)
+         Buffers: shared hit=20000
+ Planning Time: 0.066 ms
+ Trigger for constraint booking_candidate_id_fkey: time=123.387 calls=20000
+ Trigger for constraint booking_session_id_fkey: time=113.951 calls=20000
+ Trigger for constraint booking_status_code_fkey: time=96.190 calls=20000
+ Trigger for constraint booking_channel_code_fkey: time=90.139 calls=20000
+ Execution Time: 479.566 ms
+(10 rows)
+
+ROLLBACK;
+ROLLBACK
+VACUUM ANALYZE booking;
+VACUUM
+SELECT indexname, indexdef
+FROM pg_indexes
+WHERE tablename IN ('booking', 'test_session')
+  AND (indexname LIKE 'idx_%' OR indexname = 'booking_one_active')
+ORDER BY indexname;
+          indexname           |                                                                         indexdef                                                                          
+------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+ booking_one_active           | CREATE UNIQUE INDEX booking_one_active ON public.booking USING btree (candidate_id) WHERE (status_code = ANY (ARRAY['booked'::text, 'checked_in'::text]))
+ idx_booking_candidate_booked | CREATE INDEX idx_booking_candidate_booked ON public.booking USING btree (candidate_id, booked_at)
+ idx_booking_session          | CREATE INDEX idx_booking_session ON public.booking USING btree (session_id)
+ idx_session_starts           | CREATE INDEX idx_session_starts ON public.test_session USING btree (starts_at)
+(4 rows)
+
