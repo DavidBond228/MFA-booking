@@ -21,9 +21,9 @@ INSERT INTO test_session (session_id,center_id,examiner_id,starts_at,ends_at,cap
   (131,100,100,'2026-04-06 09:00+02','2026-04-06 12:00+02',50) ON CONFLICT DO NOTHING;
 
 -- ПРАВИЛО 1
-INSERT INTO booking (candidate_id,session_id,status_code,channel_code) VALUES (201,101,110,'booked','online');
-INSERT INTO booking (candidate_id,session_id,status_code,channel_code) VALUES (202,102,110,'booked','terminal');
-INSERT INTO booking (candidate_id,session_id,status_code,channel_code) VALUES (203,103,110,'booked','online');   
+INSERT INTO booking (booking_id,candidate_id,session_id,status_code,channel_code) VALUES (201,101,110,'booked','online');
+INSERT INTO booking (booking_id,candidate_id,session_id,status_code,channel_code) VALUES (202,102,110,'booked','terminal');
+INSERT INTO booking (booking_id,candidate_id,session_id,status_code,channel_code) VALUES (203,103,110,'booked','online');   
 
 -- ПРАВИЛО 2
 INSERT INTO booking (booking_id,candidate_id,session_id,status_code,channel_code,booked_at) VALUES (204,104,120,'booked','online','2026-03-03');
