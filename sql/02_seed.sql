@@ -18,7 +18,7 @@ INSERT INTO test_session (session_id,center_id,examiner_id,starts_at,ends_at,cap
   (13,1,1,'2026-04-06 09:00+02','2026-04-06 12:00+02',3),
   (14,2,2,'2026-05-18 09:00+02','2026-05-18 12:00+02',3),
   (15,1,1,'2026-05-20 09:00+02','2026-05-20 12:00+02',3);
-  
+
 INSERT INTO booking (booking_id,candidate_id,session_id,status_code,channel_code,booked_at,checked_in_at,closed_at) VALUES
   (1,1,10,'completed','online',  '2026-02-27','2026-03-02 09:00+02','2026-03-02 12:00+02'),
   (2,2,10,'completed','terminal','2026-02-28','2026-03-02 09:00+02','2026-03-02 12:00+02'),
@@ -48,3 +48,13 @@ INSERT INTO booking (booking_id,candidate_id,session_id,status_code,channel_code
   (9,7,14,'booked','online','2026-05-05'),
   (10,8,15,'booked','terminal','2026-05-06'),
   (11,4,14,'booked','online','2026-05-08');
+
+
+SELECT setval(('service_center_center_id_seq'), (SELECT MAX(center_id) FROM service_center));
+SELECT setval(('booking_booking_id_seq'), (SELECT MAX(booking_id) FROM booking));
+SELECT setval(('examiner_examiner_id_seq'), (SELECT MAX(examiner_id) FROM examiner));
+SELECT setval(('test_session_session_id_seq'), (SELECT MAX(session_id) FROM test_session));
+SELECT setval(('candidate_candidate_id_seq'), (SELECT MAX(candidate_id) FROM candidate));
+
+
+
