@@ -1,0 +1,41 @@
+INSERT 0 0
+INSERT 0 0
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+BEGIN
+ capacity 
+----------
+        2
+(1 row)
+
+ taken_before 
+--------------
+            0
+(1 row)
+
+ROLLBACK
+ taken_after_commit 
+--------------------
+                  0
+(1 row)
+
+ before 
+--------
+      0
+(1 row)
+
+BEGIN
+INSERT 0 1
+ inside_tx 
+-----------
+         1
+(1 row)
+
+ROLLBACK
+ after_rollback 
+----------------
+              0
+(1 row)
+
